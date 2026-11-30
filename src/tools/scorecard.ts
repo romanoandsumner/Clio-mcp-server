@@ -6,6 +6,7 @@ import { fetchAllPages } from "../clio/pagination";
 import {
   classifyYtdTimeEntries, addToTotals, emptyTotals, type HoursTotals,
 } from "../dashboard/classifiedHours";
+import { buildWeeklyRows, mondayOf, ymd } from "../dashboard/weeklyGoals";
 import {
   ATTENDEE_FIELDS,
   fetchCalendarIdToUserId,
@@ -49,18 +50,6 @@ function getWorkingDays(year: number, month: number): number {
   return count;
 }
 
-function getWeekKey(dateStr: string): string {
-  const d = new Date(dateStr + "T12:00:00");
-  const day = d.getDay();
-  const monday = new Date(d);
-  monday.setDate(d.getDate() - ((day + 6) % 7));
-  const sunday = new Date(monday);
-  sunday.setDate(monday.getDate() + 6);
-  const fmt = (dt: Date) => `${dt.getMonth() + 1}/${dt.getDate()}`;
-  return `${fmt(monday)}-${fmt(sunday)}`;
-}
-
-
 export function registerScorecardTools(server: McpServer): void {
 
 
@@ -73,7 +62,8 @@ export function registerScorecardTools(server: McpServer): void {
     "BILLABLE CLASSIFICATION NOW CONSULTS THE MATTER'S CLIENT AND THE ENTRY'S RATE, not just the Clio non-billable flag. An entry is nonbillable when its native non_billable flag is set, OR — when exclude_internal is true (the DEFAULT) — when either (a) the matter's client is the firm itself, Romano & Sumner, LLC (the structural signal: catches 02888-Admin, 00050-Potential Clients and any future internal matter automatically), or (b) the entry is billable-flagged but carries rate 0 AND amount 0 (the rate-based safety net for internal time booked under another client). " +
     "Reclassified hours MOVE to nonbillable rather than disappearing, so total tracked time is identical on both bases. Synthetic fee-placeholder entries are still dropped from both buckets. " +
     "Every level (weekly, monthly, net) reports billable_actual — the ADJUSTED figure, which over_under and utilization_rate are computed from — alongside billable_actual_raw (the legacy flag-only value) and internal_reclassified (the difference, broken out by rule). " +
-    "The firm dashboard (26 Compare col I and the Utilization tab it feeds) uses this same adjusted basis, so utilization still reconciles to it; billable_actual_raw ties to the pre-adjustment col I. Pass exclude_internal=false for legacy behavior, where billable_actual == billable_actual_raw.",
+    "The firm dashboard (26 Compare col I and the Utilization tab it feeds) uses this same adjusted basis, so utilization still reconciles to it; billable_actual_raw ties to the pre-adjustment col I. Pass exclude_internal=false for legacy behavior, where billable_actual == billable_actual_raw. " +
+    "The weekly array has a row for every Monday–Sunday week from the person's first week with time through the last completed week (plus the in-progress week if it already has time), in date order — a week with no time reads billable 0.0, nonbillable 0.0, over_under = −goal.",
     {
       user_id: z.coerce.number().describe("User/timekeeper ID"),
       year: z.coerce.number().describe("Year (e.g. 2026)"),
@@ -97,14 +87,17 @@ export function registerScorecardTools(server: McpServer): void {
         const userName = entries[0]?.userName ?? "Unknown";
 
         const months: Record<string, HoursTotals> = {};
-        const weeks: Record<string, HoursTotals> = {};
+        const weeks = new Map<string, HoursTotals>();
 
         for (const e of entries) {
           if (e.cls === "excluded") continue; // fee placeholders aren't real worked time
           const monthKey = e.date.slice(0, 7);
-          const weekKey = getWeekKey(e.date);
+          // Keyed by the week's Monday (YYYY-MM-DD) — carries the year, so the
+          // week straddling the prior year sorts first rather than last.
+          const weekStart = ymd(mondayOf(e.date));
           addToTotals(months[monthKey] ??= emptyTotals(), e);
-          addToTotals(weeks[weekKey] ??= emptyTotals(), e);
+          if (!weeks.has(weekStart)) weeks.set(weekStart, emptyTotals());
+          addToTotals(weeks.get(weekStart)!, e);
         }
 
         const monthNames = MONTH_NAMES_SHORT;
@@ -150,24 +143,10 @@ export function registerScorecardTools(server: McpServer): void {
           });
         }
 
-        const weeklyDetail = Object.entries(weeks)
-          .map(([week, data]) => ({
-            week,
-            billable: round1(data.billable),
-            billable_raw: round1(data.billableRaw),
-            internal_reclassified: round1(data.internalHours),
-            nonbillable: round1(data.nonbillable),
-            total_tracked: round1(data.billable + data.nonbillable),
-            billable_goal: params.weekly_billable_goal,
-            over_under: round1(data.billable - params.weekly_billable_goal),
-          }))
-          .sort((a, b) => {
-            const parseWeek = (w: string) => {
-              const parts = w.split("-")[0].split("/");
-              return new Date(params.year, parseInt(parts[0]) - 1, parseInt(parts[1]));
-            };
-            return parseWeek(a.week).getTime() - parseWeek(b.week).getTime();
-          });
+        // Every week from the person's first week through the last completed
+        // week, in date order. A week with no time is a 0.0 row (over_under =
+        // −goal), not a missing one.
+        const weeklyDetail = buildWeeklyRows(weeks, params.year, params.weekly_billable_goal, today);
 
         return {
           content: [{

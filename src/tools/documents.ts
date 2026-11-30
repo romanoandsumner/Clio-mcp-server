@@ -30,6 +30,11 @@ import {
   ShadingType, PageBreak, PageNumber, LevelFormat,
 } from "docx";
 import ExcelJS from "exceljs";
+import {
+  trailingCompletedAverage, isCompletedWeek, addDays,
+  partitionGoalsRoster, formerTimekeeperIdsFromEnv,
+  type ClioUserStatus, type ExcludedTimekeeper, type GoalsRosterMember,
+} from "../dashboard/weeklyGoals";
 import JSZip from "jszip";
 import { uploadToBox, createBoxFile, findBoxFileId, downloadFromBox } from "../utils/box";
 import { registerDownload, mimeForFilename } from "../utils/downloadStore";
@@ -187,9 +192,11 @@ interface WeeklyGoalsParams {
    *  batch tool classifies the whole roster in one pass and hands each sheet its
    *  slice, so 12 sheets don't redo the /matters + candidate-matter lookups. */
   entries?: ClassifiedTimeEntry[];
+  /** Clock override for tests; defaults to the current time. */
+  now?: Date;
 }
 
-async function downloadWeeklyGoals(params: WeeklyGoalsParams): Promise<{
+export async function downloadWeeklyGoals(params: WeeklyGoalsParams): Promise<{
   filename: string;
   box_file_id?: string;
   box_url?: string;
@@ -390,7 +397,8 @@ async function downloadWeeklyGoals(params: WeeklyGoalsParams): Promise<{
   }
 
   // `today` gates which weeks get shaded (only weeks that have actually started).
-  const today = new Date();
+  const now = params.now ?? new Date();
+  const today = new Date(now);
   today.setHours(12, 0, 0, 0);
 
   // Billable row — shaded red (< 20), yellow (20 → below goal), green (>= goal).
@@ -451,18 +459,26 @@ async function downloadWeeklyGoals(params: WeeklyGoalsParams): Promise<{
     cell.font = { color: { argb: ou >= 0 ? "FF008000" : "FFFF0000" } };
   }
 
-  // Row 11: Trailing 4-week average of billable hours (this week + prior 3 that
-  // have started). A rolling read of recent pace that smooths single-week noise.
+  // Row 11: Trailing 4-week average of billable hours over COMPLETED
+  // Monday–Sunday weeks only. A completed week's column averages it and the
+  // prior 3; the in-progress week's column shows the average of the four most
+  // recent completed weeks (it never counts itself — a partial week would drag
+  // the pace down every Monday). Same figure as trailing_4wk_avg_billable.
   ws2.getCell("B11").value = "Trailing 4-Wk Avg";
   ws2.getCell("B11").font = { bold: true };
+  const weekMondays = allWeeks.map((w) => w.monDate);
+  const billableOf = (_m: Date, j: number) => weeks[allWeeks[j].key]?.billable ?? 0;
+  const billableRawOf = (_m: Date, j: number) => weeks[allWeeks[j].key]?.billableRaw ?? 0;
+  const t4 = trailingCompletedAverage(weekMondays, billableOf, now);
+  const t4Raw = trailingCompletedAverage(weekMondays, billableRawOf, now);
   for (let i = 0; i < allWeeks.length; i++) {
     if (allWeeks[i].monDate > today) break; // only weeks that have started
-    let sum = 0, cnt = 0;
-    for (let j = Math.max(0, i - 3); j <= i; j++) {
-      sum += weeks[allWeeks[j].key]?.billable ?? 0;
-      cnt++;
+    if (isCompletedWeek(allWeeks[i].monDate, now)) {
+      const asOf = trailingCompletedAverage(weekMondays.slice(0, i + 1), billableOf, addDays(allWeeks[i].monDate, 7));
+      ws2.getRow(11).getCell(i + 3).value = asOf.avg == null ? null : round1(asOf.avg);
+    } else {
+      ws2.getRow(11).getCell(i + 3).value = t4.avg == null ? null : round1(t4.avg);
     }
-    ws2.getRow(11).getCell(i + 3).value = round1(sum / cnt);
   }
 
   // Row 12: YTD Over/Under — running cumulative, only through current week
@@ -490,12 +506,6 @@ async function downloadWeeklyGoals(params: WeeklyGoalsParams): Promise<{
   let figures: any = null;
   if (lastStartedIdx >= 0) {
     const wk = weeks[allWeeks[lastStartedIdx].key] ?? emptyTotals();
-    let t4Sum = 0, t4SumRaw = 0, t4Cnt = 0;
-    for (let j = Math.max(0, lastStartedIdx - 3); j <= lastStartedIdx; j++) {
-      t4Sum += weeks[allWeeks[j].key]?.billable ?? 0;
-      t4SumRaw += weeks[allWeeks[j].key]?.billableRaw ?? 0;
-      t4Cnt++;
-    }
     figures = {
       user: userName,
       current_week: allWeeks[lastStartedIdx].key,
@@ -503,8 +513,11 @@ async function downloadWeeklyGoals(params: WeeklyGoalsParams): Promise<{
       week_nonbillable: round1(wk.nonbillable),
       week_goal: params.weekly_billable_goal,
       week_over_under: round1(wk.billable - params.weekly_billable_goal),
-      trailing_4wk_avg_billable: round1(t4Sum / t4Cnt),
-      trailing_4wk_avg_billable_raw: round1(t4SumRaw / t4Cnt),
+      // Four most recent COMPLETED Monday–Sunday weeks; the week of the call
+      // is never counted. null only when no week of the year has completed.
+      trailing_4wk_avg_billable: t4.avg == null ? null : round1(t4.avg),
+      trailing_4wk_avg_billable_raw: t4Raw.avg == null ? null : round1(t4Raw.avg),
+      trailing_4wk_weeks: t4.indices.map((j) => allWeeks[j].key),
       ytd_weekly_over_under: round1(cumWeeklyOU),
       ytd_billable: round1(cumBillable),
       ytd_goal: round1(cumGoal),
@@ -646,6 +659,145 @@ const WEEKLY_GOALS_ROSTER = [
   { name: "Stacy Bakri",     user_id: 360383465, goal: 30, group: "KES" }, // partner/para — Kenny's paralegal, replaced Anna mid-2026
   { name: "May Huynh",       user_id: 359576660, goal: 32, group: "MNH" }, // associate
 ];
+
+type WeeklyGoalsBatchDeps = {
+  classify: typeof classifyYtdTimeEntries;
+  generateSheet: typeof downloadWeeklyGoals;
+  /** Clio users with their enabled flag; used to drop departed timekeepers. */
+  fetchUsers: () => Promise<ClioUserStatus[]>;
+  /** User IDs to treat as former timekeepers even while Clio still has them enabled. */
+  formerIds: () => ReadonlySet<number>;
+};
+
+const defaultWeeklyGoalsBatchDeps: WeeklyGoalsBatchDeps = {
+  classify: classifyYtdTimeEntries,
+  generateSheet: downloadWeeklyGoals,
+  fetchUsers: () => fetchAllPages<ClioUserStatus>("/users", { fields: "id,name,enabled" }),
+  formerIds: () => formerTimekeeperIdsFromEnv(),
+};
+
+/**
+ * Body of download_all_weekly_goals: drop departed timekeepers (disabled in
+ * Clio or on FORMER_TIMEKEEPER_IDS) unless includeInactive, classify the
+ * remaining roster once, and generate one sheet per person. Exported with
+ * injectable deps so the roster filter is testable without Clio or Box.
+ */
+export async function runAllWeeklyGoals(
+  opts: { year: number; folderId: string; excludeInternal: boolean; includeInactive?: boolean; roster?: readonly GoalsRosterMember[] },
+  depsOverride: Partial<WeeklyGoalsBatchDeps> = {},
+): Promise<{ content: { type: "text"; text: string }[] }> {
+  const deps = { ...defaultWeeklyGoalsBatchDeps, ...depsOverride };
+  const fullRoster = opts.roster ?? WEEKLY_GOALS_ROSTER;
+
+  // Who has left? Clio's enabled flag is the primary signal; the env list
+  // covers anyone not yet deactivated. A failed /users pull must not sink
+  // the batch — fall back to the env list alone and say so in the result.
+  let users: ClioUserStatus[] | null = null;
+  let inactiveCheckError: string | null = null;
+  if (!opts.includeInactive) {
+    try {
+      users = await deps.fetchUsers();
+    } catch (err: any) {
+      inactiveCheckError = `Clio /users lookup failed (${err?.message ?? err}); only FORMER_TIMEKEEPER_IDS was applied`;
+      console.warn(`[Doc] download_all_weekly_goals — ${inactiveCheckError}`);
+    }
+  }
+  const { active: roster, excluded_inactive } = partitionGoalsRoster(
+    fullRoster, users, deps.formerIds(), opts.includeInactive === true,
+  );
+  if (excluded_inactive.length) {
+    console.warn(`[Doc] download_all_weekly_goals — excluded inactive: ${excluded_inactive.map((x: ExcludedTimekeeper) => `${x.name} (${x.reason})`).join(", ")}`);
+  }
+
+  // Classify the whole roster's entries ONCE (one /matters pull + one
+  // /activities pull per member), then hand each sheet its slice — instead
+  // of 12 parallel sheets each redoing the admin-matter/placeholder lookups.
+  const allEntries = await deps.classify({
+    year: opts.year,
+    endDate: new Date().toISOString().split("T")[0],
+    userIds: roster.map((r) => r.user_id),
+    excludeInternal: opts.excludeInternal,
+    withContingency: true,
+  });
+
+
+  const results = await Promise.allSettled(
+    roster.map(({ name, user_id, goal, group }) =>
+      deps.generateSheet({
+        user_id,
+        weekly_billable_goal: goal,
+        year: opts.year,
+        box_folder_id: opts.folderId,
+        exclude_internal: opts.excludeInternal,
+        entries: allEntries,
+      }).then((res: any) => {
+        const uploaded = !!res.box_file_id;
+        return {
+          name,
+          group,
+          status: uploaded ? ("uploaded" as const) : ("download_link" as const),
+          filename: res.filename ?? null,
+          box_url: res.box_url ?? null,
+          box_file_id: res.box_file_id ?? null,
+          direct_download_url: res.direct_download_url ?? null,
+          expires_at: res.expires_at ?? null,
+          reason: res.reason ?? null,
+          figures: res.figures ?? null,
+        };
+      })
+        .catch((err: Error) => ({
+          name,
+          group,
+          status: `FAILED: ${err.message}` as const,
+          filename: null,
+          box_url: null,
+          box_file_id: null,
+          direct_download_url: null,
+          expires_at: null,
+          reason: err.message,
+          figures: null,
+        }))
+    )
+  );
+
+  const uploads = results.map((r) => (r.status === "fulfilled" ? r.value : r.reason));
+
+  // Group by team
+  const groups: Record<string, any[]> = {};
+  for (const u of uploads) {
+    const g = u.group || "Other";
+    if (!groups[g]) groups[g] = [];
+    groups[g].push({
+      name: u.name,
+      status: u.status,
+      filename: u.filename,
+      box_url: u.box_url,
+      box_file_id: u.box_file_id,
+      direct_download_url: u.direct_download_url,
+      expires_at: u.expires_at,
+      figures: u.figures,
+    });
+  }
+
+  return {
+    content: [{
+      type: "text" as const,
+      text: JSON.stringify({
+        year: opts.year,
+        count: uploads.length,
+        include_inactive: opts.includeInactive === true,
+        // Roster members dropped because they are disabled in Clio or on
+        // FORMER_TIMEKEEPER_IDS. Empty when include_inactive is true.
+        excluded_inactive,
+        ...(inactiveCheckError ? { inactive_check_error: inactiveCheckError } : {}),
+        succeeded: uploads.filter((u: any) => u.status === "uploaded").length,
+        download_link: uploads.filter((u: any) => u.status === "download_link").length,
+        failed: uploads.filter((u: any) => typeof u.status === "string" && u.status.startsWith("FAILED")).length,
+        by_team: groups,
+      }, null, 2),
+    }],
+  };
+}
 
 // ─── Monthly goals summary (firm-wide chart, one workbook) ──
 
@@ -928,15 +1080,18 @@ export function registerDocumentTools(server: McpServer): void {
     "The roster is classified ONCE for the whole firm and each sheet is handed its slice. Each per-person `figures` payload carries both bases (billable plus its _raw twin), internal_reclassified_ytd (billable-flagged internal hours moved), internal_total_ytd (all internal hours regardless of flag), and ytd_contingency (hours on Contingency-flagged matters). " +
     "The full batch regenerates every sheet from Clio time entries and can exceed the MCP client's ~180s timeout, " +
     "so it runs as a background job: this tool returns a job_id immediately — poll get_dashboard_status with it " +
-    "for the per-person results (status, box_url, and key figures for each timekeeper). No arguments required.",
+    "for the per-person results (status, box_url, and key figures for each timekeeper). " +
+    "Timekeepers who have left — disabled in Clio, or listed in the FORMER_TIMEKEEPER_IDS setting — are skipped by default and listed under excluded_inactive in the job result; pass include_inactive=true to generate their sheets too. " +
+    "trailing_4wk_avg_billable (and its _raw twin) averages the four most recent COMPLETED Monday–Sunday weeks; the week of the call is never counted. No arguments required.",
     {
       year: z.number().optional().describe("Year (defaults to current year)"),
       box_folder_id: z.string().optional().describe(
         "Box folder ID to upload to. Omit or pass empty string for default folder."
       ),
       exclude_internal: z.boolean().optional().default(true).describe("Reclassify firm-internal time as nonbillable when computing billable hours: matters whose client is the firm itself (Romano & Sumner, LLC), plus billable-flagged entries with rate 0 AND amount 0. Default true. Set false for the legacy flag-only basis, where the billable figure equals its _raw counterpart."),
+      include_inactive: z.boolean().optional().default(false).describe("Also generate sheets for timekeepers who have left — disabled in Clio, or listed in the FORMER_TIMEKEEPER_IDS setting. Default false: they are skipped and listed under excluded_inactive in the job result."),
     },
-    async ({ year, box_folder_id, exclude_internal }) => {
+    async ({ year, box_folder_id, exclude_internal, include_inactive }) => {
       const targetYear = year ?? new Date().getFullYear();
       const folderId = box_folder_id ?? "";
       const excludeInternal = exclude_internal !== false;
@@ -949,91 +1104,9 @@ export function registerDocumentTools(server: McpServer): void {
       // Run detached so the MCP call returns immediately (regenerating + uploading
       // every timekeeper's sheet outlasts the ~180s client timeout in unattended
       // jobs). Result/error are recorded on the job for get_dashboard_status polling.
-      (async () => {
-      // Classify the whole roster's entries ONCE (one /matters pull + one
-      // /activities pull per member), then hand each sheet its slice — instead
-      // of 12 parallel sheets each redoing the admin-matter/placeholder lookups.
-      const allEntries = await classifyYtdTimeEntries({
-        year: targetYear,
-        endDate: new Date().toISOString().split("T")[0],
-        userIds: WEEKLY_GOALS_ROSTER.map((r) => r.user_id),
-        excludeInternal,
-        withContingency: true,
-      });
-
-
-      const results = await Promise.allSettled(
-        WEEKLY_GOALS_ROSTER.map(({ name, user_id, goal, group }) =>
-          downloadWeeklyGoals({
-            user_id,
-            weekly_billable_goal: goal,
-            year: targetYear,
-            box_folder_id: folderId,
-            exclude_internal: excludeInternal,
-            entries: allEntries,
-          }).then((res: any) => {
-            const uploaded = !!res.box_file_id;
-            return {
-              name,
-              group,
-              status: uploaded ? ("uploaded" as const) : ("download_link" as const),
-              filename: res.filename ?? null,
-              box_url: res.box_url ?? null,
-              box_file_id: res.box_file_id ?? null,
-              direct_download_url: res.direct_download_url ?? null,
-              expires_at: res.expires_at ?? null,
-              reason: res.reason ?? null,
-              figures: res.figures ?? null,
-            };
-          })
-            .catch((err: Error) => ({
-              name,
-              group,
-              status: `FAILED: ${err.message}` as const,
-              filename: null,
-              box_url: null,
-              box_file_id: null,
-              direct_download_url: null,
-              expires_at: null,
-              reason: err.message,
-              figures: null,
-            }))
-        )
-      );
-
-      const uploads = results.map((r) => (r.status === "fulfilled" ? r.value : r.reason));
-
-      // Group by team
-      const groups: Record<string, any[]> = {};
-      for (const u of uploads) {
-        const g = u.group || "Other";
-        if (!groups[g]) groups[g] = [];
-        groups[g].push({
-          name: u.name,
-          status: u.status,
-          filename: u.filename,
-          box_url: u.box_url,
-          box_file_id: u.box_file_id,
-          direct_download_url: u.direct_download_url,
-          expires_at: u.expires_at,
-          figures: u.figures,
-        });
-      }
-
-      return {
-        content: [{
-          type: "text" as const,
-          text: JSON.stringify({
-            year: targetYear,
-            count: uploads.length,
-            succeeded: uploads.filter((u: any) => u.status === "uploaded").length,
-            download_link: uploads.filter((u: any) => u.status === "download_link").length,
-            failed: uploads.filter((u: any) => typeof u.status === "string" && u.status.startsWith("FAILED")).length,
-            by_team: groups,
-          }, null, 2),
-        }],
-      };
-      })()
+      runAllWeeklyGoals({
+        year: targetYear, folderId, excludeInternal, includeInactive: include_inactive === true,
+      })
         .then((res: any) => { job.result = res; job.status = "done"; job.finished_at = new Date().toISOString(); })
         .catch((err: any) => { job.status = "error"; job.error = String(err?.message ?? err); job.finished_at = new Date().toISOString(); });
 
