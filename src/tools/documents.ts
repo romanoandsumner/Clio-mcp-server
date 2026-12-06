@@ -642,7 +642,7 @@ function sumRealizExcluded(agg: Record<number, RealizHoursAgg>): { zero_rate_hrs
 const WEEKLY_GOALS_ROSTER = [
   { name: "Nicholas Noe",    user_id: 348755029, goal: 30, group: "NRN" }, // partner/para
   { name: "Tzipora Simmons", user_id: 359711375, goal: 32, group: "NRN" }, // associate
-  { name: "Kaz Gonzalez",    user_id: 358550509, goal: 30, group: "NRN" }, // partner/para
+  { name: "Taylor Wood",     user_id: 360834635, goal: 30, group: "NRN" }, // partner/para — Nick's paralegal, replaced Kaz late 2026
   { name: "Paul Romano",     user_id: 344117381, goal: 30, group: "PAR" }, // partner/para
   { name: "Angela Alanis",   user_id: 358528744, goal: 30, group: "PAR" }, // partner/para
   { name: "Nick Fernelius",  user_id: 359380639, goal: 32, group: "PAR" }, // associate
@@ -656,6 +656,7 @@ const WEEKLY_GOALS_ROSTER = [
   // Drop from FIRM_ROSTER for 2027, not before.
   //   Jonathan Barbee (JPB, 360091325) — terminated July 2026.
   //   Anna Lozano     (AFL, 358108805) — left mid-2026, replaced by Stacy Bakri.
+  //   Kaz Gonzalez    (AKG, 358550509) — departed October 2026, replaced by Taylor Wood.
   { name: "Stacy Bakri",     user_id: 360383465, goal: 30, group: "KES" }, // partner/para — Kenny's paralegal, replaced Anna mid-2026
   { name: "May Huynh",       user_id: 359576660, goal: 32, group: "MNH" }, // associate
 ];

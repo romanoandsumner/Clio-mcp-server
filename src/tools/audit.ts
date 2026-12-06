@@ -78,7 +78,8 @@ const TIMEKEEPER_ROSTER: Record<number, TimekeeperInfo> = {
   359576660: { name: "May Huynh",          role: "attorney",  licensedDate: "2026-01-01" },
   358528744: { name: "Angela Alanis",      role: "paralegal", licensedDate: null },
   358108805: { name: "Anna Lozano",        role: "paralegal", licensedDate: null },
-  358550509: { name: "Kaz Gonzalez",       role: "paralegal", licensedDate: null },
+  358550509: { name: "Kaz Gonzalez",       role: "paralegal", licensedDate: null }, // former; kept for her unbilled and historical entries
+  360834635: { name: "Taylor Wood",        role: "paralegal", licensedDate: null },
   360383465: { name: "Stacy Bakri",        role: "paralegal", licensedDate: null },
   360091325: { name: "Jonathan Barbee",    role: "clerk",     licensedDate: null },
 };
