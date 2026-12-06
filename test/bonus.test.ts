@@ -125,7 +125,7 @@ describe("reconcileBonusConfig", () => {
 });
 
 describe("FIRM_BONUS_ATTORNEYS (firm comp model pin — 2026-10, 9/28/26 memo targets)", () => {
-  it("team mapping: PAR←NAF+ACA+SKH+JAD, KES←JPB+SAB,AFL,EAH,LSH, NRN←TBS+AKG,NSJ,ASC,CWW; associates roll up nothing; no MNH split", () => {
+  it("team mapping: PAR←NAF+ACA+SKH+JAD, KES←JPB+SAB,AFL,EAH,LSH, NRN←TBS+TMW,AKG,NSJ,ASC,CWW; associates roll up nothing; no MNH split", () => {
     const byIni = Object.fromEntries(FIRM_BONUS_ATTORNEYS.map((a) => [a.ini, a]));
     expect(FIRM_BONUS_ATTORNEYS.map((a) => a.ini)).toEqual(["PAR", "KES", "NRN", "NAF", "MNH", "TBS"]);
     expect(byIni.PAR.associate).toBe("NAF");
@@ -134,7 +134,7 @@ describe("FIRM_BONUS_ATTORNEYS (firm comp model pin — 2026-10, 9/28/26 memo ta
     for (const ini of ["NAF", "MNH", "TBS"]) expect(byIni[ini].associate).toBe("");
     expect(byIni.PAR.paralegal).toBe("ACA,SKH,JAD"); // + Sara Hebert's and Josh Dunegan's tails
     expect(byIni.KES.paralegal).toBe("SAB,AFL,EAH,LSH,CWW@KES"); // + Anna's, Elizabeth Hagelstein's and Lindsey Hebert's tails (Elissa was firm staff)
-    expect(byIni.NRN.paralegal).toBe("AKG,NSJ,ASC,CWW"); // + Naiymah Jackson's, Amy Coli's and Christopher Winiecki's tails
+    expect(byIni.NRN.paralegal).toBe("TMW,AKG,NSJ,ASC,CWW"); // Taylor (current) + Kaz's tail + + Naiymah Jackson's, Amy Coli's and Christopher Winiecki's tails
     expect(byIni.NAF.paralegal).toBe("");
     expect(byIni.MNH.paralegal).toBe("");
     expect(byIni.TBS.paralegal).toBe("");

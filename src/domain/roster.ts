@@ -39,6 +39,11 @@ export const FIRM_ROSTER: RosterMember[] = [
   // June/July 2026. Real Clio user_id (sbakri@romanosumner.com) — hours, nonbillable,
   // and collections all attribute normally.
   { initials: "SAB", name: "Stacy Bakri", user_id: 360383465 },
+  // Taylor Wood — Nick's paralegal (replacing Kaz Gonzalez/AKG), started December
+  // 2026. Real Clio user_id (twood@romanosumner.com). The 26 Compare workbook needs
+  // a TMW row in each month block she appears in (December onward); until it has
+  // one her hours/collections are skipped for that block, not misattributed.
+  { initials: "TMW", name: "Taylor Wood", user_id: 360834635 },
 ];
 
 // Collections-only roster (27) — every timekeeper that has a row in the 26 Compare

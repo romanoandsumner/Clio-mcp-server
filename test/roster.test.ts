@@ -2,10 +2,11 @@ import { describe, it, expect } from "vitest";
 import { FIRM_ROSTER, SCORECARD_ROSTER, INITIALS_BY_USER_ID, MONTH_NAMES_FULL, MONTH_NAMES_SHORT } from "../src/domain/roster";
 
 describe("roster", () => {
-  it("FIRM_ROSTER has 13 unique members (incl. Stacy/SAB)", () => {
-    expect(FIRM_ROSTER).toHaveLength(13);
-    expect(new Set(FIRM_ROSTER.map(r => r.user_id)).size).toBe(13);
-    expect(new Set(FIRM_ROSTER.map(r => r.initials)).size).toBe(13);
+  it("FIRM_ROSTER has 14 unique members (incl. Stacy/SAB and Taylor/TMW)", () => {
+    expect(FIRM_ROSTER).toHaveLength(14);
+    expect(new Set(FIRM_ROSTER.map(r => r.user_id)).size).toBe(14);
+    expect(new Set(FIRM_ROSTER.map(r => r.initials)).size).toBe(14);
+    expect(FIRM_ROSTER.find(r => r.initials === "TMW")?.user_id).toBe(360834635);
     expect(FIRM_ROSTER.some(r => r.initials === "SAB")).toBe(true);
   });
   it("SAB has her real Clio user_id (no placeholders in the roster)", () => {

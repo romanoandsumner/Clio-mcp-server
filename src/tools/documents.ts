@@ -589,7 +589,7 @@ export async function downloadWeeklyGoals(params: WeeklyGoalsParams): Promise<{
       344117381: "PAR", 344134017: "KES", 348755029: "NRN", 359380639: "NAF",
       358528744: "ACA", 358108805: "AFL", 358550509: "AKG", 359711375: "TBS",
       359576660: "MNH", 360091325: "JPB", 360049685: "KGV", 359865560: "CTD",
-      360383465: "SAB",
+      360383465: "SAB", 360834635: "TMW",
     };
     const initials = INITIALS_MAP[params.user_id] ?? userName.split(" ").map((p: string) => p[0]?.toUpperCase() ?? "").join("");
     const boxFilename = `${initials} Goals ${params.year}.xlsx`;
@@ -2232,7 +2232,7 @@ export function registerDocumentTools(server: McpServer): void {
           // memo (sheet "Target" column); partners credit the SUM of own +
           // associate + paralegal individual (col N) collections; associates
           // credit their own only. PAR←NAF+ACA+SKH+JAD, KES←JPB+SAB+AFL+EAH+LSH,
-          // NRN←TBS+AKG+NSJ+ASC+CWW (CWW on Kenny's matters → KES) (former staff tails credit their old partner);
+          // NRN←TBS+TMW+AKG+NSJ+ASC+CWW (CWW on Kenny's matters → KES) (former staff tails credit their old partner);
           // MNH rolls up to nobody.
           const BONUS_ATTORNEYS = FIRM_BONUS_ATTORNEYS;
           const FIRM_OVERHEAD = 500000;
@@ -2312,7 +2312,7 @@ export function registerDocumentTools(server: McpServer): void {
             configSheet.getRow(26).values = [110, 100];
             configSheet.getRow(27).values = [121, 300];
             configSheet.getRow(28).values = [133, 500];
-            configSheet.getRow(30).values = ["Paralegals: ACA, SAB, AKG"];
+            configSheet.getRow(30).values = ["Paralegals: ACA, SAB, TMW, AKG"];
             configSheet.columns.forEach(col => { col.width = 16; });
           }
 
@@ -2489,7 +2489,7 @@ export function registerDocumentTools(server: McpServer): void {
 
           _step = "paralegal hours bonus";
           // ---- PARALEGAL HOURS BONUS SECTION ----
-          const PARALEGALS = ["ACA", "SAB", "AKG"]; // AFL (Anna) replaced by SAB (Stacy); Anna stays in the rosters for history/tail collections
+          const PARALEGALS = ["ACA", "SAB", "TMW", "AKG"]; // AFL (Anna) replaced by SAB (Stacy); AKG (Kaz) replaced by TMW (Taylor), Dec 2026; Anna stays in the rosters for history/tail collections
           const PARA_BONUS_TIERS = [
             { minHours: 133, bonus: 500 },
             { minHours: 121, bonus: 300 },
@@ -3280,7 +3280,7 @@ export function registerDocumentTools(server: McpServer): void {
           configRows.push(xmlRow(26, [xmlCell("A26", 110), xmlCell("B26", 100, { style: STYLE_CUR })]));
           configRows.push(xmlRow(27, [xmlCell("A27", 121), xmlCell("B27", 300, { style: STYLE_CUR })]));
           configRows.push(xmlRow(28, [xmlCell("A28", 133), xmlCell("B28", 500, { style: STYLE_CUR })]));
-          configRows.push(xmlRow(30, [xmlCell("A30", "Paralegals: ACA, SAB, AKG")]));
+          configRows.push(xmlRow(30, [xmlCell("A30", "Paralegals: ACA, SAB, TMW, AKG")]));
           // Column widths so the Bonus Config table reads cleanly.
           const bonusConfigXml = buildSheetXml(configRows, {
             cols: [
@@ -3393,7 +3393,7 @@ export function registerDocumentTools(server: McpServer): void {
           // discards the sheet's cell data ("Removed Records").
           const paraTitleCells: string[] = [xmlCell(`A${paraStart}`, "Paralegal Hours Bonus", { style: STYLE_BOLD })];
           const paraHdrCells: string[] = [xmlCell(`A${paraHdr}`, "Month", { style: STYLE_BOLD })];
-          const XML_PARALEGALS = ["ACA", "SAB", "AKG"]; // keep in sync with PARALEGALS above (AFL replaced by SAB mid-2026)
+          const XML_PARALEGALS = ["ACA", "SAB", "TMW", "AKG"]; // keep in sync with PARALEGALS above (AFL replaced by SAB mid-2026)
           const XML_PARA_TIERS = [{ minHours: 133, bonus: 500 }, { minHours: 121, bonus: 300 }, { minHours: 110, bonus: 100 }];
           for (let pi = 0; pi < XML_PARALEGALS.length; pi++) {
             const col = 2 + pi * 3;
