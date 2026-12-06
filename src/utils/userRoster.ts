@@ -15,7 +15,6 @@ export const CLIO_USERS: ClioUser[] = [
   { id: 357646654, name: "Lauren Amy Kutac",     role: "NonAttorney", active: true },
   { id: 358108805, name: "Anna Lozano",          role: "NonAttorney", active: true },
   { id: 358528744, name: "Angela Alanis",        role: "NonAttorney", active: true },
-  { id: 358550509, name: "Kaz Gonzalez",         role: "NonAttorney", active: true },
   { id: 358992379, name: "Grace Noe",            role: "NonAttorney", active: true },
   { id: 359138569, name: "Christopher Winiecki", role: "Attorney",    active: true },
   { id: 359380639, name: "Nicholas Fernelius",   role: "Attorney",    active: true },
@@ -25,8 +24,10 @@ export const CLIO_USERS: ClioUser[] = [
   { id: 359865560, name: "Courteney Daniel",     role: "Attorney",    active: true },
   { id: 360049685, name: "Gus Vlahadamis",       role: "Attorney",    active: true },
   { id: 360383465, name: "Stacy Bakri",          role: "NonAttorney", active: true },
+  { id: 360834635, name: "Taylor Wood",          role: "NonAttorney", active: true }, // NRN's paralegal, replaced Kaz Gonzalez
   // --- FORMER ---
   { id: 360091325, name: "Jonathan Barbee",      role: "Attorney",    active: false }, // terminated July 2026
+  { id: 358550509, name: "Kaz Gonzalez",         role: "NonAttorney", active: false }, // departed October 2026, replaced by Taylor Wood
 ];
 
 export function findUserByName(name: string): ClioUser | undefined {

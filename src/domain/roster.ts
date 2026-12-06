@@ -21,6 +21,10 @@ export const FIRM_ROSTER: RosterMember[] = [
   // paralegal tail to KES via paralegal:"SAB,AFL". Drop for 2027. She is off the
   // weekly goal sheets (see WEEKLY_GOALS_ROSTER).
   { initials: "AFL", name: "Anna Lozano", user_id: 358108805 },
+  // Kaz Gonzalez — departed October 2026 (last time entry 2026-10-26), replaced by
+  // Taylor Wood. KEEP through 2026 year-end (same rationale as AFL above): her
+  // Jan–Oct dashboard rows, tail collections and bonus.ts's NRN paralegal tail
+  // ("AKG,...") depend on this row. Drop for 2027. Off the weekly goal sheets.
   { initials: "AKG", name: "Kaz Gonzalez", user_id: 358550509 },
   { initials: "TBS", name: "Tzipora Simmons", user_id: 359711375 },
   { initials: "MNH", name: "May Huynh", user_id: 359576660 },
@@ -35,6 +39,11 @@ export const FIRM_ROSTER: RosterMember[] = [
   // June/July 2026. Real Clio user_id (sbakri@romanosumner.com) — hours, nonbillable,
   // and collections all attribute normally.
   { initials: "SAB", name: "Stacy Bakri", user_id: 360383465 },
+  // Taylor Wood — Nick's paralegal (replacing Kaz Gonzalez/AKG), started December
+  // 2026. Real Clio user_id (twood@romanosumner.com). The 26 Compare workbook needs
+  // a TMW row in each month block she appears in (December onward); until it has
+  // one her hours/collections are skipped for that block, not misattributed.
+  { initials: "TMW", name: "Taylor Wood", user_id: 360834635 },
 ];
 
 // Collections-only roster (27) — every timekeeper that has a row in the 26 Compare

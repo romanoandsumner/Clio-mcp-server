@@ -39,7 +39,8 @@ export type BonusAttorney = {
 //     (paralegals; Anna's tail keeps crediting KES until it stops) + EAH and
 //     LSH (Elizabeth Hagelstein, Lindsey Hebert, former). Elissa Silguero (EDS)
 //     was firm staff: her collections credit no one.
-//   - NRN: own + TBS (associate) + AKG (paralegal) + NSJ, ASC and CWW
+//   - NRN: own + TBS (associate) + TMW (paralegal, from Dec 2026) + AKG
+//     (paralegal through Oct 2026; her tail keeps crediting NRN) + NSJ, ASC and CWW
 //     (Naiymah Jackson, Amy Coli and Christopher Winiecki, former).
 //   - CWW is split by matter (BONUS_MATTER_SPLITS): Chris was Nick's associate
 //     until Oct 2025, then did contract work for Kenny. His collections on
@@ -58,7 +59,7 @@ export type BonusAttorney = {
 export const FIRM_BONUS_ATTORNEYS: BonusAttorney[] = [
   { ini: "PAR", salary: 332340, associate: "NAF", paralegal: "ACA,SKH,JAD", paraSalary: 80000, legalAsst: 0, payroll: 0.17, target: 919899 },
   { ini: "KES", salary: 332340, associate: "JPB", paralegal: "SAB,AFL,EAH,LSH,CWW@KES", paraSalary: 75000, legalAsst: 0, payroll: 0.17, target: 743161 },
-  { ini: "NRN", salary: 255000, associate: "TBS", paralegal: "AKG,NSJ,ASC,CWW", paraSalary: 75000, legalAsst: 0, payroll: 0.17, target: 845606 },
+  { ini: "NRN", salary: 255000, associate: "TBS", paralegal: "TMW,AKG,NSJ,ASC,CWW", paraSalary: 75000, legalAsst: 0, payroll: 0.17, target: 845606 },
   { ini: "NAF", salary: 130000, associate: "", paralegal: "",        paraSalary: 0,     legalAsst: 0, payroll: 0.17 },
   { ini: "MNH", salary: 110000, associate: "", paralegal: "",        paraSalary: 0,     legalAsst: 0, payroll: 0.17 },
   { ini: "TBS", salary: 167500, associate: "", paralegal: "",        paraSalary: 0,     legalAsst: 0, payroll: 0.17 },

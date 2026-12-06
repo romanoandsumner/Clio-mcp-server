@@ -124,8 +124,8 @@ describe("COLLECTIONS_ROSTER same-last-name disambiguation", () => {
     expect(sumN).toBe(agg.firm); // reconciles to firm fees
   });
 
-  it("roster has unique initials and unique user_ids (28 incl. Stacy/SAB)", () => {
-    expect(COLLECTIONS_ROSTER.length).toBe(28);
+  it("roster has unique initials and unique user_ids (29 incl. Stacy/SAB and Taylor/TMW)", () => {
+    expect(COLLECTIONS_ROSTER.length).toBe(29);
     expect(new Set(COLLECTIONS_ROSTER.map((r) => r.initials)).size).toBe(COLLECTIONS_ROSTER.length);
     expect(new Set(COLLECTIONS_ROSTER.map((r) => r.user_id)).size).toBe(COLLECTIONS_ROSTER.length);
     // Stacy is wired in; Anna stays for history/tail collections.
