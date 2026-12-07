@@ -41,6 +41,7 @@ import { registerIntakeScorecardTools } from "./tools/intakeScorecard";
 import { registerClioDocumentTools } from "./tools/clioDocuments";
 import { registerReminderTools } from "./tools/reminders";
 import { registerTimerTools } from "./tools/timers";
+import { registerTimeCaptureStateTools } from "./tools/timeCaptureState";
 import { registerLookupTools } from "./tools/lookups";
 import { registerCommunicationTools } from "./tools/communications";
 import { registerClioPaymentsTools } from "./tools/clioPayments";
@@ -121,6 +122,7 @@ function buildToolRegistrations(profile: ToolProfile): ToolRegistration[] {
   registerClioDocumentTools(recorder);
   registerReminderTools(recorder);
   registerTimerTools(recorder);
+  registerTimeCaptureStateTools(recorder);
   registerLookupTools(recorder);
   registerCommunicationTools(recorder);
   registerClioPaymentsTools(recorder);
