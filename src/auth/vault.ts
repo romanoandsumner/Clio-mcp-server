@@ -362,6 +362,55 @@ export async function upsertGrowTokens(
   });
 }
 
+// =====================================================================
+// Time-capture key (per-user) — provider row 'time_capture'. Not an OAuth
+// token: a 32-byte secret this server generates once and uses only to key
+// time-capture evidence (HMAC-SHA256) for a timekeeper whose machine has no
+// shell to hold one. It rides the same envelope encryption as the tokens,
+// in the access_token columns, with its own AAD. It is written once and never
+// updated: replacing it would make every keyed row unmatchable.
+// =====================================================================
+
+/** Read + decrypt this user's time-capture key (hex). Null when none exists. */
+export async function getTimeCaptureKey(userId: string): Promise<string | null> {
+  const row = await withTenant(userId, async (client) => {
+    const res = await client.query(
+      `SELECT access_token_ct, access_token_nonce, access_token_dek_ct
+         FROM user_integrations
+        WHERE provider = 'time_capture'
+        LIMIT 1`
+    );
+    return res.rows[0] ?? null;
+  });
+  if (!row) return null;
+  return decryptToken(
+    {
+      ct: toBuffer(row.access_token_ct),
+      nonce: toBuffer(row.access_token_nonce),
+      dekCt: toBuffer(row.access_token_dek_ct),
+    },
+    tokenAad(userId, "access_token", "time_capture")
+  );
+}
+
+/**
+ * Store a new time-capture key. Insert only: returns false, changing nothing,
+ * when this user already has one (UNIQUE (user_id, provider) settles a race).
+ */
+export async function insertTimeCaptureKey(userId: string, keyHex: string): Promise<boolean> {
+  const enc = encryptToken(keyHex, tokenAad(userId, "access_token", "time_capture"));
+  return withTenant(userId, async (client) => {
+    const res = await client.query(
+      `INSERT INTO user_integrations
+          (user_id, provider, access_token_ct, access_token_nonce, access_token_dek_ct)
+       VALUES ($1, 'time_capture', $2, $3, $4)
+       ON CONFLICT (user_id, provider) DO NOTHING`,
+      [userId, enc.ct, enc.nonce, enc.dekCt]
+    );
+    return (res.rowCount ?? 0) > 0;
+  });
+}
+
 export interface UploadKeyOwner {
   userId: string;
   email: string;

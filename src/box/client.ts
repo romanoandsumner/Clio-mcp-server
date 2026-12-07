@@ -299,3 +299,31 @@ export async function boxFindFileInFolder(
   }
   return null;
 }
+
+export interface BoxFolderFile {
+  id: string;
+  name: string;
+  size: number | null;
+  modified_at: string | null;
+}
+
+/** Every file directly inside a folder (id, name, size, modified time), paged. */
+export async function boxListFolderFiles(folderId: string): Promise<BoxFolderFile[]> {
+  const client = await createApiClient();
+  const limit = 1000;
+  const out: BoxFolderFile[] = [];
+  for (let offset = 0; ; offset += limit) {
+    const resp = await client.get(`/folders/${folderId}/items`, {
+      params: { fields: "id,name,type,size,modified_at", limit, offset },
+    });
+    const entries: any[] = resp.data?.entries ?? [];
+    for (const e of entries) {
+      if (e.type === "file") {
+        out.push({ id: String(e.id), name: String(e.name), size: e.size ?? null, modified_at: e.modified_at ?? null });
+      }
+    }
+    const total = resp.data?.total_count ?? entries.length;
+    if (offset + entries.length >= total || entries.length === 0) break;
+  }
+  return out;
+}
