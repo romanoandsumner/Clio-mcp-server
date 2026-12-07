@@ -189,7 +189,11 @@ export async function boxUploadFile(
 export async function boxUploadNewVersion(
   fileBuffer: Buffer,
   fileName: string,
-  fileId: string
+  fileId: string,
+  // When given, Box applies the upload only if the file's current etag still
+  // equals this value (HTTP 412 otherwise), so a read-modify-write cannot
+  // overwrite a version written after its read.
+  ifMatchEtag?: string
 ): Promise<BoxFileMetadata> {
   const form = new FormData();
   form.append("attributes", JSON.stringify({ name: fileName }));
@@ -197,10 +201,19 @@ export async function boxUploadNewVersion(
 
   const client = await createUploadClient();
   const response = await client.post(`/files/${fileId}/content`, form, {
-    headers: form.getHeaders(),
+    headers: { ...form.getHeaders(), ...(ifMatchEtag ? { "If-Match": ifMatchEtag } : {}) },
   });
 
   return response.data.entries[0];
+}
+
+/** Current id, etag (version sequence), sha1 and size of a file. */
+export async function boxGetFileMeta(fileId: string): Promise<BoxFileMetadata> {
+  const client = await createApiClient();
+  const response = await client.get(`/files/${fileId}`, {
+    params: { fields: "id,name,size,sha1,etag" },
+  });
+  return response.data;
 }
 
 // ───── Explicit-token uploads (vault-backed per-user path) ─────
