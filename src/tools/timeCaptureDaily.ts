@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createHmac, randomBytes } from "node:crypto";
-import { z } from "zod";
+import { z } from "zod/v4";
 import { getContext } from "../auth/identity";
 import { getTimeCaptureKey, insertTimeCaptureKey } from "../auth/vault";
 import { boxDeleteFile, boxDownloadFile, boxListFolderFiles } from "../box/client";
@@ -741,7 +741,7 @@ export function registerTimeCaptureDailyTools(server: McpServer): void {
       date: z.string().optional().describe("day_events / mail_events: the snapshot's Central date, YYYY-MM-DD."),
       month: z.string().optional().describe("day_run / mail_run / hub_run / hub_ledger: YYYY-MM. For a ledger, the month of the work date."),
       run_id: z.string().optional().describe("day_events / mail_events: this gather's run_id, stamped on every row. An empty records list with a run_id records that the date was gathered and nothing was found."),
-      records: z.array(z.record(z.any())).max(400).describe("Evidence rows, run records or ledger rows, as the skill defines them."),
+      records: z.array(z.record(z.string(), z.any())).max(400).describe("Evidence rows, run records or ledger rows, as the skill defines them."),
     },
     async (params) => {
       try {
@@ -772,7 +772,7 @@ export function registerTimeCaptureDailyTools(server: McpServer): void {
     "Save the hub's worksheet for a date to the signed-in timekeeper's private Box folder (the \"worksheet_dir\": \"box:<folder id>\" in their daily-run config), on a machine with no shell. Refuses a shared firm folder. Read it back with get_time_capture_file, location worksheet.",
     {
       date: z.string().describe("The run date the worksheet is named for, YYYY-MM-DD."),
-      worksheet: z.record(z.any()).describe("The worksheet, as the synthesizer defines it."),
+      worksheet: z.record(z.string(), z.any()).describe("The worksheet, as the synthesizer defines it."),
     },
     async (params) => {
       try {
