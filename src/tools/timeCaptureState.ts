@@ -274,14 +274,14 @@ export function parseEvidence(buf: Buffer | null, name: string): { rows: unknown
 
 const sha1 = (buf: Buffer) => createHash("sha1").update(buf).digest("hex");
 
-interface StateFile {
+export interface StateFile {
   file_id: string | null;
   etag: string | null;
   bytes: Buffer | null;
 }
 
-async function readStateFile(name: string): Promise<StateFile> {
-  const fileId = await boxFindFileInFolder(stateFolderId(), name);
+export async function readStateFile(name: string, folderId: string = stateFolderId()): Promise<StateFile> {
+  const fileId = await boxFindFileInFolder(folderId, name);
   if (!fileId) return { file_id: null, etag: null, bytes: null };
   const meta = await boxGetFileMeta(fileId);
   const bytes = await boxDownloadFile(fileId);
@@ -291,12 +291,12 @@ async function readStateFile(name: string): Promise<StateFile> {
   return { file_id: fileId, etag: meta.etag ?? null, bytes };
 }
 
-async function writeStateFile(name: string, prior: StateFile, next: Buffer) {
+export async function writeStateFile(name: string, prior: StateFile, next: Buffer, folderId: string = stateFolderId()) {
   let meta;
   try {
     meta = prior.file_id
       ? await boxUploadNewVersion(next, name, prior.file_id, prior.etag ?? undefined)
-      : await boxUploadFile(next, name, stateFolderId());
+      : await boxUploadFile(next, name, folderId);
   } catch (err: any) {
     const status = err?.response?.status;
     if (status === 412 || status === 409) {
@@ -310,7 +310,7 @@ async function writeStateFile(name: string, prior: StateFile, next: Buffer) {
   return { file_id: String(meta.id), version: meta.etag ?? null, sha1: meta.sha1 ?? null, size_bytes: next.length };
 }
 
-const toJson = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2) + "\n", "utf8");
+export const toJson = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2) + "\n", "utf8");
 
 /** Append one coverage row. Returns without writing when the row is already there. */
 export async function appendCoverage(clioUserId: number, input: any) {
