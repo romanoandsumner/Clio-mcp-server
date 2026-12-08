@@ -425,7 +425,9 @@ export async function addRecords(
 
 export const SNAPSHOT_KEEP_DAYS = 14;
 
-export async function pruneSnapshots(clioUserId: number, opts: { dry_run?: boolean }) {
+const PRUNE_BUDGET_MS = 20000;
+
+export async function pruneSnapshots(clioUserId: number, opts: { dry_run?: boolean; budget_ms?: number }) {
   const today = firmClock().date;
   const cutoff = addDays(today, -SNAPSHOT_KEEP_DAYS);
   const own = new RegExp(`^(day-events|mail-events)-${clioUserId}-(\\d{4}-\\d{2}-\\d{2})\\.json$`);
@@ -436,8 +438,17 @@ export async function pruneSnapshots(clioUserId: number, opts: { dry_run?: boole
   });
   const deleted: string[] = [];
   const failed: { name: string; error: string }[] = [];
+  const notAttempted: string[] = [];
   if (!opts.dry_run) {
+    // A backlog can be far larger than one connector call can wait for.
+    // Stop starting deletes once the budget is spent and say what is left,
+    // so the caller gets an answer instead of a dropped connection.
+    const stopAt = Date.now() + (opts.budget_ms ?? PRUNE_BUDGET_MS);
     for (const f of old) {
+      if (Date.now() >= stopAt) {
+        notAttempted.push(f.name);
+        continue;
+      }
       try {
         await boxDeleteFile(f.id);
         deleted.push(f.name);
@@ -449,6 +460,8 @@ export async function pruneSnapshots(clioUserId: number, opts: { dry_run?: boole
   return {
     today, keep_days: SNAPSHOT_KEEP_DAYS, cutoff_date: cutoff, dry_run: !!opts.dry_run,
     older_than_cutoff: old.map((f) => f.name), deleted, failed,
+    not_attempted: notAttempted,
+    ...(notAttempted.length ? { call_again: `${notAttempted.length} snapshot(s) were not reached in this call's time budget. Call this tool again to continue.` } : {}),
     note: "Only this timekeeper's day-events and mail-events snapshots are pruned. Ledgers, run records and coverage are never deleted.",
   };
 }
@@ -754,7 +767,7 @@ export function registerTimeCaptureDailyTools(server: McpServer): void {
 
   server.tool(
     "delete_time_capture_snapshots",
-    "Prune the signed-in timekeeper's own dated evidence snapshots (day-events and mail-events) older than 14 days from the shared Time Capture State folder, as the gather's retention step requires, on a machine with no shell. The 14 days are counted on the firm's Central clock and cannot be shortened. Ledgers, run records, coverage and other timekeepers' files are never touched.",
+    "Prune the signed-in timekeeper's own dated evidence snapshots (day-events and mail-events) older than 14 days from the shared Time Capture State folder, as the gather's retention step requires, on a machine with no shell. The 14 days are counted on the firm's Central clock and cannot be shortened. Ledgers, run records, coverage and other timekeepers' files are never touched. One call deletes for about 20 seconds; with a large backlog it returns not_attempted and is called again until that list is empty.",
     {
       dry_run: z.boolean().optional().describe("true: list what would be deleted, delete nothing."),
     },

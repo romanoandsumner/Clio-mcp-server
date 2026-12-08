@@ -388,6 +388,20 @@ describe("pruning", () => {
   });
 });
 
+describe("pruning a backlog", () => {
+  it("stops at its time budget and says what is left", async () => {
+    for (let d = 1; d <= 5; d++) seed(STATE, `day-events-111-2020-01-0${d}.json`, {});
+    const first = await pruneSnapshots(111, { budget_ms: 0 });
+    expect(first.deleted).toHaveLength(0);
+    expect(first.not_attempted).toHaveLength(5);
+    expect((first as any).call_again).toMatch(/Call this tool again/);
+    const second = await pruneSnapshots(111, {});
+    expect(second.deleted).toHaveLength(5);
+    expect(second.not_attempted).toHaveLength(0);
+    expect((second as any).call_again).toBeUndefined();
+  });
+});
+
 describe("the private worksheet", () => {
   it("is written to the private folder and read back from it", async () => {
     optIn();
