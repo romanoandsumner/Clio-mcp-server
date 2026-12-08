@@ -85,6 +85,18 @@ export function dayBounds(date: string) {
   };
 }
 
+/** A UTC instant as Central wall-clock time, for stamping a row. */
+export function centralTime(instant: string) {
+  if (typeof instant !== "string" || !/(Z|[+-]\d{2}:?\d{2})$/.test(instant.trim())) {
+    throw new Error(`"${instant}" carries no UTC offset. Pass an ISO timestamp ending in Z or an offset.`);
+  }
+  const at = new Date(instant.trim());
+  if (Number.isNaN(at.getTime())) throw new Error(`"${instant}" is not a timestamp.`);
+  const offset = centralOffsetMinutes(at);
+  const local = new Date(at.getTime() + offset * 60000).toISOString();
+  return { instant, central: `${local.slice(0, 19)}${offsetText(offset)}`, central_date: local.slice(0, 10), zone: offset === -300 ? "CDT" : "CST" };
+}
+
 // ── The timekeeper's own daily-run config, and the opt-in ───────────────
 
 export const dailyRunConfigName = (clioUserId: number) => `clio-daily-time-run_${clioUserId}.json`;
@@ -354,10 +366,14 @@ function parseJsonFile(bytes: Buffer | null, name: string): any {
   }
 }
 
+/** What a dry run reports in place of a write result. */
+const DRY = { dry_run: true, written: false, note: "Dry run: the records were validated and merged against the current file, and nothing was written." };
+
 export async function addRecords(
   clioUserId: number,
-  input: { kind: RecordKind; date?: string; month?: string; run_id?: string; records: unknown[] },
+  input: { kind: RecordKind; date?: string; month?: string; run_id?: string; records: unknown[]; dry_run?: boolean },
 ) {
+  const dry = !!input.dry_run;
   const records = Array.isArray(input.records) ? input.records : [];
   const kind = input.kind;
   if (!(kind in FILE_FOR)) throw new Error(`Unknown kind "${kind}".`);
@@ -386,7 +402,7 @@ export async function addRecords(
     const added = rows.filter((r) => !known.has(r.key as string));
     merged.push(...added);
     if (merged.length < existing.length) throw new Error(`${name}: the merge would drop rows. Nothing was changed.`);
-    const written = await writeStateFile(name, prior, toJson({ schema: 1, run_id: runId, rows: merged }));
+    const written = dry ? DRY : await writeStateFile(name, prior, toJson({ schema: 1, run_id: runId, rows: merged }));
     return {
       file: name, ...written, rows_before: existing.length, rows_after: merged.length,
       added: added.length, refreshed: rows.length - added.length, kept_from_earlier_runs: existing.length - (rows.length - added.length),
@@ -417,7 +433,7 @@ export async function addRecords(
   }
   const next = { ...(doc ?? { user_id: clioUserId, month }), [field]: [...existing, ...incoming] };
   if (next[field].length < existing.length) throw new Error(`${name}: the append would drop records. Nothing was changed.`);
-  const written = await writeStateFile(name, prior, toJson(next));
+  const written = dry ? DRY : await writeStateFile(name, prior, toJson(next));
   return { file: name, ...written, records_before: existing.length, records_after: next[field].length, appended: incoming.length };
 }
 
@@ -483,7 +499,7 @@ async function worksheetFolder(clioUserId: number): Promise<string> {
 
 const MAX_WORKSHEET_BYTES = 1_500_000;
 
-export async function writeWorksheet(clioUserId: number, input: { date: string; worksheet: unknown }) {
+export async function writeWorksheet(clioUserId: number, input: { date: string; worksheet: unknown; dry_run?: boolean }) {
   if (!isRealDate(input.date)) throw new Error("date must be a real YYYY-MM-DD date.");
   const ws = input.worksheet;
   if (!ws || typeof ws !== "object") throw new Error("worksheet must be a JSON object or list.");
@@ -492,7 +508,7 @@ export async function writeWorksheet(clioUserId: number, input: { date: string; 
   const bytes = toJson(ws);
   if (bytes.length > MAX_WORKSHEET_BYTES) throw new Error("The worksheet is too large to store in one file.");
   const prior = await readStateFile(name, folderId);
-  const written = await writeStateFile(name, prior, bytes, folderId);
+  const written = input.dry_run ? DRY : await writeStateFile(name, prior, bytes, folderId);
   return { file: name, folder_id: folderId, replaced_earlier_version: !!prior.file_id, ...written };
 }
 
@@ -577,10 +593,12 @@ export function countOwnText(body: string, kind: "unique_body" | "body", signatu
 
 // ── Run context: clock, bounds, opt-in, key, own files ──────────────────
 
-export async function runContext(clioUserId: number, opts: { dates?: string[]; box_user_id?: string; files_since?: string }) {
+export async function runContext(clioUserId: number, opts: { dates?: string[]; box_user_id?: string; files_since?: string; timestamps?: string[] }) {
   const clock = firmClock();
   const dates = opts.dates ?? [];
   if (dates.length > 31) throw new Error("At most 31 dates per call.");
+  const stamps = opts.timestamps ?? [];
+  if (stamps.length > 300) throw new Error("At most 300 timestamps per call.");
   const cfg = await readDailyRunConfig(clioUserId);
   let key: { held_on_server: boolean; label: string | null } = { held_on_server: false, label: null };
   if (cfg.server_route) {
@@ -604,6 +622,7 @@ export async function runContext(clioUserId: number, opts: { dates?: string[]; b
     clio_user_id: clioUserId,
     yesterday: addDays(clock.date, -1),
     day_bounds: dates.map(dayBounds),
+    central_times: stamps.map(centralTime),
     server_route: {
       on: cfg.server_route,
       config_file: dailyRunConfigName(clioUserId),
@@ -654,11 +673,12 @@ const keyItem = z.object({
 export function registerTimeCaptureDailyTools(server: McpServer): void {
   server.tool(
     "get_time_capture_run_context",
-    "Start of a daily time run on a machine with no shell (no working Bash or Linux workspace). Returns, for the signed-in timekeeper: the firm's current date and time in Central (CDT or CST), each requested date's UTC bounds (for mailbox, calendar and recording queries), whether the server-held key is turned on for them and whether one exists, their own daily-run config, and the names of their own files in the shared Time Capture State folder. Use it in place of the shell's date command, UTC arithmetic and folder listing. Read-only.",
+    "Start of a daily time run on a machine with no shell (no working Bash or Linux workspace). Returns, for the signed-in timekeeper: the firm's current date and time in Central (CDT or CST), each requested date's UTC bounds (for mailbox, calendar and recording queries), any requested UTC timestamps converted to Central, whether the server-held key is turned on for them and whether one exists, their own daily-run config, and the names of their own files in the shared Time Capture State folder. Use it in place of the shell's date command, UTC arithmetic and folder listing. Read-only.",
     {
       dates: z.array(z.string()).optional().describe("Central dates (YYYY-MM-DD) to return UTC bounds for. Up to 31."),
       box_user_id: z.string().optional().describe("The timekeeper's Box user id from their roster row, so their doc-events snapshots are listed too."),
       files_since: z.string().optional().describe("List dated snapshots from this date on. Defaults to 21 days back. Monthly and undated files are always listed."),
+      timestamps: z.array(z.string()).optional().describe("UTC instants (ISO, ending in Z or an offset) to convert to Central wall-clock time, such as a calendar entry's or a recording's start. Returned as central_times, in order. Up to 300."),
     },
     async (params) => {
       try {
@@ -755,6 +775,7 @@ export function registerTimeCaptureDailyTools(server: McpServer): void {
       month: z.string().optional().describe("day_run / mail_run / hub_run / hub_ledger: YYYY-MM. For a ledger, the month of the work date."),
       run_id: z.string().optional().describe("day_events / mail_events: this gather's run_id, stamped on every row. An empty records list with a run_id records that the date was gathered and nothing was found."),
       records: z.array(z.record(z.string(), z.any())).max(400).describe("Evidence rows, run records or ledger rows, as the skill defines them."),
+      dry_run: z.boolean().optional().describe("true: validate the records and merge them against the current file, report what would be written, write nothing."),
     },
     async (params) => {
       try {
@@ -786,6 +807,7 @@ export function registerTimeCaptureDailyTools(server: McpServer): void {
     {
       date: z.string().describe("The run date the worksheet is named for, YYYY-MM-DD."),
       worksheet: z.record(z.string(), z.any()).describe("The worksheet, as the synthesizer defines it."),
+      dry_run: z.boolean().optional().describe("true: check the folder and the worksheet, write nothing."),
     },
     async (params) => {
       try {
@@ -798,7 +820,7 @@ export function registerTimeCaptureDailyTools(server: McpServer): void {
 
   server.tool(
     "get_sent_mail_char_counts",
-    "Count the characters of sent messages' own text, for the sent-email spoke on a machine with no shell. For each message pass the text you read: kind unique_body (Graph uniqueBody) is counted as is; kind body (a whole body) is cut at the first quoted-reply separator and the signature / confidentiality block is dropped. HTML is stripped and whitespace collapsed. Returns integers and the basis only. The text is used for the count and discarded: it is not stored, logged or returned. Read-only.",
+    "Count the characters of sent messages' own text, for the sent-email spoke on a machine with no shell. Prefer the Outlook connector's count_sent_email_own_text, which counts by message id so no text passes through the conversation; use this only when that tool is absent. For each message pass the text you read: kind unique_body (Graph uniqueBody) is counted as is; kind body (a whole body) is cut at the first quoted-reply separator and the signature / confidentiality block is dropped. HTML is stripped and whitespace collapsed. Returns integers and the basis only. The text is used for the count and discarded: it is not stored, logged or returned. Read-only.",
     {
       messages: z.array(z.object({
         ref: z.string().describe("Your own label for the message (for example its evidence key). Returned with the count."),
