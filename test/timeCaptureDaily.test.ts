@@ -76,7 +76,7 @@ vi.mock("../src/auth/vault", () => ({
   }),
 }));
 
-import {
+import { centralTime,
   dayBounds,
   deriveKey,
   keyLabel,
@@ -385,6 +385,53 @@ describe("pruning", () => {
     const res = await pruneSnapshots(111, {});
     expect(res.deleted).toEqual(["day-events-111-2020-01-01.json", "mail-events-111-2020-01-02.json"]);
     expect(box.files.size).toBe(4);
+  });
+});
+
+describe("pruning a backlog", () => {
+  it("stops at its time budget and says what is left", async () => {
+    for (let d = 1; d <= 5; d++) seed(STATE, `day-events-111-2020-01-0${d}.json`, {});
+    const first = await pruneSnapshots(111, { budget_ms: 0 });
+    expect(first.deleted).toHaveLength(0);
+    expect(first.not_attempted).toHaveLength(5);
+    expect((first as any).call_again).toMatch(/Call this tool again/);
+    const second = await pruneSnapshots(111, {});
+    expect(second.deleted).toHaveLength(5);
+    expect(second.not_attempted).toHaveLength(0);
+    expect((second as any).call_again).toBeUndefined();
+  });
+});
+
+describe("a dry run", () => {
+  it("validates and merges, and writes nothing", async () => {
+    await addRecords(111, { kind: "mail_events", date: "2026-12-04", run_id: "run-1", records: [mailRow(1)] });
+    const before = box.uploads.length;
+    const res = await addRecords(111, { kind: "mail_events", date: "2026-12-04", run_id: "run-2", records: [mailRow(1), mailRow(2)], dry_run: true });
+    expect(res).toMatchObject({ dry_run: true, written: false, rows_before: 1, rows_after: 2, added: 1, refreshed: 1 });
+    const run = await addRecords(111, { kind: "mail_run", month: "2026-12", records: [{ run_id: "r1", started_at: "2026-12-07T09:00:00-06:00" }], dry_run: true });
+    expect(run).toMatchObject({ dry_run: true, records_before: 0, records_after: 1 });
+    optIn();
+    const ws = await writeWorksheet(111, { date: "2026-12-07", worksheet: { rows: [] }, dry_run: true });
+    expect(ws).toMatchObject({ dry_run: true, written: false, folder_id: PRIVATE });
+    expect(box.uploads.length).toBe(before);
+    expect(stored(STATE, "mail-events-111-2026-12-04.json").rows).toHaveLength(1);
+  });
+
+  it("still refuses a bad row", async () => {
+    await expect(addRecords(111, { kind: "mail_events", date: "2026-12-04", run_id: "run-1", records: [{ key: "nope" }], dry_run: true })).rejects.toThrow();
+  });
+});
+
+describe("Central time for a UTC instant", () => {
+  it("converts across the day line in winter and summer", () => {
+    expect(centralTime("2026-12-05T04:40:00Z")).toMatchObject({ central: "2026-12-04T22:40:00-06:00", central_date: "2026-12-04", zone: "CST" });
+    expect(centralTime("2026-07-01T15:00:00.000Z")).toMatchObject({ central: "2026-07-01T10:00:00-05:00", zone: "CDT" });
+    expect(centralTime("2026-12-04T22:40:00-06:00").central).toBe("2026-12-04T22:40:00-06:00");
+  });
+
+  it("refuses a time with no offset, which could be read either way", () => {
+    expect(() => centralTime("2026-12-05T04:40:00")).toThrow(/no UTC offset/);
+    expect(() => centralTime("tomorrowZ")).toThrow(/not a timestamp/);
   });
 });
 
